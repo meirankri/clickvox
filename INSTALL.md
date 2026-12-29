@@ -16,12 +16,12 @@ Ask the person you work for, in one message:
 
 Needed: Node 20.19 or later, `pnpm`, a Postgres database whose owner can create a role, and a private S3 compatible bucket (AWS S3, Cloudflare R2, MinIO…). Everything outside `localhost` must be on HTTPS, otherwise browsers refuse to record.
 
-Never commit, print or send to the browser: `CLICKVOX_PRIVATE_KEY`, the `cvk_` keys, the database and bucket credentials.
+Never commit, send to the browser or print in your conversation: `CLICKVOX_PRIVATE_KEY`, the `cvk_` keys, the database and bucket credentials. The commands below write them to a private file, outside any repository.
 
 ## 1. Start the server
 
 ```bash
-git clone --branch v0.1.0 https://github.com/meirankri/clickvox.git
+git clone --branch v0.1.1 https://github.com/meirankri/clickvox.git
 cd clickvox && pnpm install && pnpm -r build
 cd packages/server
 
@@ -36,14 +36,16 @@ Then start it, from `packages/server`, with the **limited** role. It refuses to 
 DATABASE_URL=postgres://clickvox_app:$APP_DB_PASSWORD@host/db \
 S3_BUCKET=... S3_ACCESS_KEY_ID=... S3_SECRET_ACCESS_KEY=... \
 S3_ENDPOINT=... S3_REGION=... \
-PORT=4400 pnpm start
+HOST=127.0.0.1 PORT=4400 pnpm start
 ```
+
+It keeps running: start it in the background, and keep its process id to stop it later. `HOST=127.0.0.1` keeps it on this machine; remove it on a host.
 
 `S3_ENDPOINT` is for buckets outside AWS. `S3_REGION` is `auto` by default; on AWS, give the real region.
 
 The bucket stays private, with a CORS rule that allows `GET` and `PUT`, with any header, from two origins: the application's and the Clickvox server's.
 
-**Local bucket for a trial**, without any account. Put this in `cors.xml`, with the application's real port:
+**Local bucket**, for a trial only, without any account. Put this in `cors.xml`, with the application's real port:
 
 ```xml
 <CORSConfiguration><CORSRule>
@@ -53,7 +55,8 @@ The bucket stays private, with a CORS rule that allows `GET` and `PUT`, with any
 ```
 
 ```bash
-npx s3rver -d ./bucket -a localhost -p 9000 --configure-bucket clickvox cors.xml   # ./bucket must exist
+mkdir -p bucket
+npx s3rver -d ./bucket -a localhost -p 9000 --configure-bucket clickvox cors.xml   # keeps running, like the server
 # S3_ENDPOINT=http://localhost:9000 S3_REGION=us-east-1 S3_BUCKET=clickvox S3_ACCESS_KEY_ID=S3RVER S3_SECRET_ACCESS_KEY=S3RVER
 ```
 
@@ -64,25 +67,32 @@ npx s3rver -d ./bucket -a localhost -p 9000 --configure-bucket clickvox cors.xml
 Still in `packages/server`, with `ADMIN_DATABASE_URL`:
 
 ```bash
-pnpm admin project my-project "My project"   # id: 8 to 64 letters, digits, - or _
-pnpm admin key developer Ada my-project      # opens the dashboard
-pnpm admin key agent Claude my-project       # opens the MCP server, for this project only
+umask 077 && mkdir -p ~/.clickvox
+pnpm admin project my-project "My project" > ~/.clickvox/my-project.txt       # id: 8 to 64 letters, digits, - or _
+pnpm admin key developer Ada my-project > ~/.clickvox/my-project-developer.txt # opens the dashboard
+pnpm admin key agent Claude my-project > ~/.clickvox/my-project-agent.txt      # opens the MCP server, for this project only
 ```
 
-The first command prints `CLICKVOX_PROJECT`, `CLICKVOX_PUBLIC_KEY` and `CLICKVOX_PRIVATE_KEY`. Each key is shown **once**. `pnpm admin revoke <key id>` cancels one.
+The first file holds `CLICKVOX_PROJECT`, `CLICKVOX_PUBLIC_KEY` and `CLICKVOX_PRIVATE_KEY`; the two others, a key id and a `cvk_` key. The server does not keep the private key or the `cvk_` keys, so these files are the only copy. `pnpm admin revoke <key id>` cancels a `cvk_` key.
 
-**Check:** `https://your-server/dashboard/` opens with the developer key.
+**Check:** the person opens `https://your-server/dashboard/` with the key in the developer file.
 
 ## 3. Plug it into the application
 
 Install the two packages (not on npm yet):
 
 ```bash
-npm install https://github.com/meirankri/clickvox/releases/download/v0.1.0/clickvox-node-0.1.0.tgz \
-            https://github.com/meirankri/clickvox/releases/download/v0.1.0/clickvox-widget-0.1.0.tgz
+npm install https://github.com/meirankri/clickvox/releases/download/v0.1.1/clickvox-node-0.1.1.tgz \
+            https://github.com/meirankri/clickvox/releases/download/v0.1.1/clickvox-widget-0.1.1.tgz
 ```
 
 Give the application's **server** four secrets: `CLICKVOX_SERVER` (the server's address), `CLICKVOX_PROJECT`, `CLICKVOX_PUBLIC_KEY` and `CLICKVOX_PRIVATE_KEY`. None of them may have a public prefix such as `NEXT_PUBLIC_` or `VITE_`.
+
+On a developer's machine they go in the application's local environment file (`.env.local` with Next.js), once you have checked that git ignores it. Restart the application afterwards.
+
+```bash
+git check-ignore .env.local && grep '^CLICKVOX_' ~/.clickvox/my-project.txt >> .env.local && echo 'CLICKVOX_SERVER=http://localhost:4400' >> .env.local
+```
 
 ### Server: one module
 
@@ -115,12 +125,14 @@ Add `GET /api/feedback-access`. It reads the signed-in user **from the server's 
 
 ### Server: every API request
 
-Pass each request through `withFeedback`, in the one place they all go through:
+Pass each API request through `withFeedback`. If they all go through one place (tRPC, Hono, Express), wrap that place. Next.js has none: wrap each exported handler of each `route.ts`.
 
 ```ts
-// Next.js route handler, Hono, or anything with a standard Request
-export const POST = (request: Request) => withFeedback(request.headers, () => handle(request));
+type Context = { params: Promise<{ id: string }> };
+export const GET = (request: Request, context: Context) => withFeedback(request.headers, () => handle(request, context));
 ```
+
+The server's logs and SQL are only collected for requests the page makes to its own address. Those of Server Components and Server Actions are not.
 
 With Express or plain Node, build the `Headers` first: see [`examples/demo/server.ts`](examples/demo/server.ts).
 
@@ -160,6 +172,8 @@ export function FeedbackButton() {
 }
 ```
 
+If people can sign in or change account without a page load, give the component the user as a key, so that it starts again: `<FeedbackButton key={user?.id} />`.
+
 Without React, `await mountFeedback({ server, getToken })` in a module script is enough.
 
 ### Security headers
@@ -174,19 +188,31 @@ Only if the application already sends them:
 - signed in as an invited person, "Faire un retour" appears at the bottom right;
 - signed out, `/api/feedback-access` answers 204 and there is no button;
 - the application's tests, types and production build still pass;
-- `CLICKVOX_PRIVATE_KEY` is not in the files sent to the browser: search the build for its value.
+- the private key is not in the files sent to the browser. With Next.js, after a production build, this must answer 0:
+  `grep -rlF -- "$(sed -n 's/^CLICKVOX_PRIVATE_KEY=//p' .env.local)" .next/static | wc -l`
 
 ## 4. Connect the agent
 
 ```bash
-claude mcp add --transport http clickvox https://your-server/mcp --header "Authorization: Bearer cvk_..."
+KEY=$(sed -n 's/^key (shown once): //p' ~/.clickvox/my-project-agent.txt)
+claude mcp add --transport http clickvox https://your-server/mcp --header "Authorization: Bearer $KEY"
+```
+
+This changes the person's own configuration: ask first. The tools appear in the **next** session. Until then, call the server directly:
+
+```bash
+curl -s https://your-server/mcp -H "Authorization: Bearer $KEY" \
+  -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_feedbacks","arguments":{}}}'
 ```
 
 For another agent, declare an HTTP MCP server with the same address and header. Keep the key out of the repository.
 
-The agent also needs a way to transcribe sound, because the request is usually spoken. For example, on the machine where it runs:
+The agent also needs a way to transcribe sound, because the request is usually spoken. For example, on a Mac:
 
 ```bash
+brew install ffmpeg whisper-cpp
+curl -LO https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin   # 1.6 GB, once
 ffmpeg -i recording.webm -vn -ac 1 -ar 16000 voice.wav
 whisper-cli -m ggml-large-v3-turbo.bin -l auto -f voice.wav
 ```
@@ -200,7 +226,7 @@ Ask the person to do this, since a browser asks for the screen and the microphon
 1. click "Faire un retour", accept, click around, say what should change, then "J'ai terminé";
 2. give it a title and send it.
 
-Then, through MCP, read the feedback, transcribe the recording and tell them what they did and what they asked for. If it matches, the installation is done. Give them the dashboard's address, and tell them where each secret is stored.
+Then, through MCP, read the feedback, download the recording at once (its link lasts five minutes), transcribe it and tell them what they did and what they asked for. If it matches, the installation is done. Give them the dashboard's address, and tell them where each secret is stored.
 
 ## If something is wrong
 

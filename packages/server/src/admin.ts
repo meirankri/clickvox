@@ -26,8 +26,9 @@ async function migrate(client: pg.Client): Promise<void> {
   }
   // The server's role reads projects and keys but cannot create any, and never owns a table.
   const role = await client.query("select 1 from pg_roles where rolname = 'clickvox_app'");
-  const verb = role.rowCount ? "alter" : "create";
-  await client.query(`${verb} role clickvox_app login nosuperuser nobypassrls password ${client.escapeLiteral(password)}`);
+  // Managed databases let their owner create roles, but not touch these attributes afterwards.
+  const verb = role.rowCount ? "alter role clickvox_app" : "create role clickvox_app login nosuperuser nobypassrls";
+  await client.query(`${verb} password ${client.escapeLiteral(password)}`);
   await client.query(`
     grant usage on schema public to clickvox_app;
     grant select on projects, access_keys, access_key_projects to clickvox_app;

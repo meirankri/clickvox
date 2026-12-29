@@ -10,7 +10,7 @@ Read the application first: framework, how a request is handled, how the signed-
 
 Ask the person you work for, in one message:
 
-1. **Who may give feedback?** Everyone signed in, or a list of people. If the application has pages without sign-in, the button must not appear there.
+1. **Who may give feedback?** Everyone signed in, or a list of people. If the application has pages without sign-in, the button must not appear there. If its sign-in does not prove who is there (demo accounts, no password), give each person a private invitation link instead: see step 3.
 2. **Where should the server, the Postgres database and the bucket live?** Local only, or which host. Do not create paid resources or deploy without their agreement.
 3. **Do the people invited know that their screen, their voice and the application's data are recorded?**
 
@@ -21,7 +21,7 @@ Never commit, send to the browser or print in your conversation: `CLICKVOX_PRIVA
 ## 1. Start the server
 
 ```bash
-git clone --branch v0.1.1 https://github.com/meirankri/clickvox.git
+git clone --branch v0.1.2 https://github.com/meirankri/clickvox.git
 cd clickvox && pnpm install && pnpm -r build
 cd packages/server
 
@@ -59,6 +59,29 @@ mkdir -p bucket
 npx s3rver -d ./bucket -a localhost -p 9000 --configure-bucket clickvox cors.xml   # keeps running, like the server
 # S3_ENDPOINT=http://localhost:9000 S3_REGION=us-east-1 S3_BUCKET=clickvox S3_ACCESS_KEY_ID=S3RVER S3_SECRET_ACCESS_KEY=S3RVER
 ```
+
+### Or host everything on Neon
+
+[Neon](https://neon.com) can run the three parts: database, private bucket and server. [`neon.ts`](neon.ts) describes them. The free plan has monthly limits, above which Neon pauses the project: check them with the person first.
+
+```bash
+npm install -g neon && neon login
+neon projects create --name clickvox --database clickvox --region-id aws-eu-central-1 --no-secrets   # a region with Functions and Object Storage
+neon link --project-id <id> --no-env-pull     # from the root of the repository
+```
+
+Put three values in `~/.clickvox/neon.env` (private file, values between single quotes because of the `&`):
+
+- `ADMIN_DATABASE_URL`: the owner's address, from `neon connection-string --database-name clickvox`;
+- `APP_DB_PASSWORD`: a long random password;
+- `CLICKVOX_DATABASE_URL`: the address given by `neon connection-string --database-name clickvox --pooled`, with `clickvox_app` and that password in place of the owner's.
+
+```bash
+(set -a; . ~/.clickvox/neon.env; cd packages/server && pnpm admin migrate)
+pnpm -r build && neon deploy --env ~/.clickvox/neon.env --no-env-pull   # prints the server's address
+```
+
+Neon buckets accept every origin by default: there is no CORS rule to add. The files still open only through signed links.
 
 **Check:** `curl https://your-server/health` answers `{"ok":true}`.
 
@@ -122,6 +145,8 @@ export const feedbackAccess = (user: { id: string; name: string }) =>
 ### Server: one route
 
 Add `GET /api/feedback-access`. It reads the signed-in user **from the server's own session**, never from the request's parameters, and answers `feedbackAccess(user)` in JSON. For anyone who is not signed in or not invited, it answers `204` with no body. Send `Cache-Control: no-store`.
+
+**Without a real sign-in**, do not trust the account the browser names: people see their own recordings again. Keep one long random code per person in a server secret, add a route `GET /api/feedback-invitation/<code>` that stores a valid code in an `HttpOnly`, `Secure` cookie and redirects to the application, and take the person's identity from that code only. Removing a code cuts the access, within an hour at most.
 
 ### Server: every API request
 

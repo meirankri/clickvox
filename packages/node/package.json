@@ -1,0 +1,35 @@
+{
+  "name": "@clickvox/node",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "build": "tsup"
+  },
+  "devDependencies": {
+    "@clickvox/core": "workspace:*",
+    "@clickvox/token": "workspace:*"
+  },
+  "description": "Server side of clickvox: signs reporters in, captures logs and SQL while they record",
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/meirankri/clickvox.git",
+    "directory": "packages/node"
+  }
+}

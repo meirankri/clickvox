@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Voyages</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 32px; max-width: 720px }
+      main button { display: block; width: 100%; margin-top: 10px; padding: 14px; text-align: left; font: inherit; background: #fff; border: 1px solid #ccc; border-radius: 8px }
+      aside { position: fixed; inset: 0 0 0 auto; width: 260px; padding: 28px; border-left: 1px solid #ccc; background: #eef4fd }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Voyages à venir</h1>
+      <button data-id="florence" data-trip="1">Florence, 4 jours</button>
+      <button data-id="seville" data-trip="2">Séville, 5 jours</button>
+      <button data-id="lisbonne" data-trip="3">Lisbonne, 3 jours</button>
+    </main>
+    <aside hidden></aside>
+    <script type="module">
+      import { mountFeedback } from "/widget.js";
+      const panel = document.querySelector("aside");
+      for (const button of document.querySelectorAll("[data-trip]")) {
+        button.addEventListener("click", async () => {
+          const response = await fetch(`/api/trips/${button.dataset.trip}`);
+          const trip = await response.json();
+          panel.hidden = false;
+          panel.textContent = response.ok ? `${trip.name} : ${trip.travellers} inscrits` : trip.error;
+          history.pushState({}, "", `?voyage=${button.dataset.trip}`);
+        });
+      }
+      await mountFeedback({
+        server: "%SERVER%",
+        getToken: async () => (await fetch("/api/feedback-token")).text(),
+      });
+    </script>
+  </body>
+</html>

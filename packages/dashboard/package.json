@@ -1,0 +1,19 @@
+{
+  "name": "@clickvox/dashboard",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --passWithNoTests",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@clickvox/client": "workspace:*",
+    "@clickvox/core": "workspace:*",
+    "@clickvox/ui": "workspace:*",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "vite": "^7.3.8"
+  }
+}

@@ -122,31 +122,35 @@ export function postgresTraces(database: Database): TraceRepository {
   };
 }
 
+const holders = z.array(z.object({ id: z.string(), name: z.string(), projects: z.array(z.string()) }));
+
 export function postgresDirectory(database: Database): AccessDirectory {
   return {
     async publicKeyOf(project) {
       const rows = await database.transaction((query) => query("select public_key from projects where id = $1", [project]));
       return z.array(z.object({ public_key: z.string() })).parse(rows)[0]?.public_key;
     },
-    async activeKey(hash) {
+    async agentKey(hash) {
       const rows = await database.transaction((query) =>
         query(
-          `select k.id, k.kind, k.name, 
-             json_agg(json_build_object('id', p.id, 'name', p.name) order by p.name) as projects
-           from access_keys k
-           join access_key_projects a on a.access_key_id = k.id
-           join projects p on p.id = a.project_id
-           where k.hash = $1 and k.revoked_at is null group by k.id`,
+          `select k.id, k.name, json_agg(a.project_id) as projects
+           from access_keys k join access_key_projects a on a.access_key_id = k.id
+           where k.hash = $1 and k.kind = 'agent' and k.revoked_at is null group by k.id`,
           [hash],
         ),
       );
-      const key = z.object({
-        id: z.string(),
-        kind: z.enum(["developer", "agent"]),
-        name: z.string(),
-        projects: z.array(z.object({ id: z.string(), name: z.string() })),
-      });
-      return z.array(key).parse(rows)[0];
+      return holders.parse(rows)[0];
+    },
+    async session(hash) {
+      const rows = await database.transaction((query) =>
+        query(
+          `select a.id, a.name, json_agg(p.project_id) as projects
+           from sessions s join accounts a on a.id = s.account_id join account_projects p on p.account_id = a.id
+           where s.hash = $1 and s.expires_at > now() group by a.id`,
+          [hash],
+        ),
+      );
+      return holders.parse(rows)[0];
     },
   };
 }

@@ -1,5 +1,6 @@
 import { feedbackId, mediaId, projectId, type Feedback, type TraceEvent } from "@clickvox/core";
 import { z } from "zod";
+import { MIN_PASSWORD } from "./passwords";
 
 const text = z.string().max(20_000);
 const t = z.number().nonnegative();
@@ -53,6 +54,10 @@ export const storedFeedback: z.ZodType<Feedback> = z.object({
   updatedAt: z.coerce.date(),
 });
 
+const email = z.string().trim().toLowerCase().pipe(z.email().max(200));
+const newPassword = z.string().min(MIN_PASSWORD).max(200);
+const secret = z.string().min(1).max(200);
+
 export const requests = {
   open: z.object({ pageUrl: z.string().max(4000) }),
   submit: z.object({ title: z.string().min(1).max(300) }),
@@ -60,6 +65,12 @@ export const requests = {
   trace: z.object({ events: z.array(traceEvent).max(500) }),
   media: z.object({ role: mediaRole, contentType: z.string().max(100), sizeBytes: z.number().int(), t: t.optional() }),
   kind: z.object({ kind }),
-  session: z.object({ key: z.string().max(200) }),
+  signIn: z.object({ email, password: secret }),
+  email: z.object({ email }),
+  changePassword: z.object({ current: secret, next: newPassword }),
+  resetPassword: z.object({ link: secret, password: newPassword }),
+  link: z.object({ link: secret }),
+  accept: z.object({ link: secret, name: z.string().trim().min(1).max(100), password: secret }),
+  notifications: z.object({ email: z.boolean(), telegram: z.string().trim().regex(/^(-?\d{1,20})?$/) }),
   message: z.object({ text: z.string().min(1).max(10_000) }),
 };

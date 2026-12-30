@@ -3,13 +3,11 @@ import type { FeedbackDetails, FeedbackKind, FeedbackStatus, FeedbackSummary, Me
 import { clock, Film, Icon, Problem, Proofs, sharedStyles, when } from "@clickvox/ui";
 import { render } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { ChoosePassword, Join, SignIn } from "./access";
+import { accountApi, type Account } from "./account";
 import { lineOf } from "./events";
+import { Settings } from "./settings";
 import { dashboardStyles } from "./styles";
-
-interface Account {
-  readonly name: string;
-  readonly projects: readonly { readonly id: string; readonly name: string }[];
-}
 
 const STATUSES = { todo: "À faire", in_progress: "En cours", question: "Question posée", done: "Terminé" } as const;
 const EMPTY = {
@@ -21,7 +19,10 @@ const EMPTY = {
 const KINDS: Readonly<Record<FeedbackKind, string>> = { bug: "Bug", ux: "Amélioration", feature: "Nouveauté" };
 const REFRESH_MS = 15_000;
 
-/** "#/project/feedback": the browser's back button and shared links work. */
+/**
+ * "#/project/feedback": the browser's back button and shared links work. The other pages have names too
+ * short to be a project's: "#/acces/link", "#/invite/link", "#/compte/project".
+ */
 function useRoute() {
   const read = () => location.hash.split("/").slice(1).map(decodeURIComponent);
   const [route, setRoute] = useState(read);
@@ -57,8 +58,9 @@ function useLive<T>(load: () => Promise<T>) {
 
 function App() {
   const [account, setAccount] = useState<Account | null>();
-  const [projectId, feedbackId] = useRoute();
-  const project = account?.projects.find(({ id }) => id === projectId) ?? account?.projects[0];
+  const [page = "", target = ""] = useRoute();
+  const asked = page === "compte" ? target : page;
+  const project = account?.projects.find(({ id }) => id === asked) ?? account?.projects[0];
   const api = useMemo(
     () =>
       feedbackApi({
@@ -68,41 +70,29 @@ function App() {
       }),
     [project?.id],
   );
-  useEffect(() => {
-    api.call("GET", "/session").then(async (response) => setAccount((await response.json()) as Account), () => setAccount(null));
-  }, []);
+  const accounts = useMemo(() => accountApi(api), [api]);
+  const load = () => accounts.account().then(setAccount, () => setAccount(null));
+  const signOut = () => accounts.signOut().then(() => setAccount(null), () => undefined);
+  useEffect(() => void load(), []);
 
+  if (page === "acces") return <ChoosePassword api={accounts} link={target} />;
+  if (page === "invite") return <Join api={accounts} link={target} onOpen={load} />;
   if (account === undefined) return null;
-  if (!account || !project) return <Login api={api} onOpen={setAccount} />;
-  if (feedbackId) return <Detail key={feedbackId} api={api} id={feedbackId} back={link(project.id)} />;
-  return <Board key={project.id} api={api} account={account} project={project.id} onClose={() => setAccount(null)} />;
-}
-
-function Login({ api, onOpen }: { readonly api: FeedbackApi; readonly onOpen: (account: Account) => void }) {
-  const [key, setKey] = useState("");
-  const [problem, setProblem] = useState("");
-  return (
-    <form
-      class="login"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        try {
-          onOpen((await (await api.call("POST", "/session", { key: key.trim() })).json()) as Account);
-        } catch (error) {
-          const refused = error instanceof ApiError && error.status === 401;
-          setProblem(refused ? "Cette clé n'ouvre pas le tableau de bord. Il faut une clé de développeur active." : "Le serveur ne répond pas. Réessayez.");
-        }
-      }}
-    >
-      <h1>Retours</h1>
-      <label for="key">Clé d'accès</label>
-      <input id="key" type="password" autocomplete="current-password" value={key} onInput={({ currentTarget }) => setKey(currentTarget.value)} />
-      {problem && <Problem>{problem}</Problem>}
-      <button class="button primary full" disabled={!key.trim()}>
-        Ouvrir
-      </button>
-    </form>
-  );
+  if (!account) return <SignIn api={accounts} onOpen={load} />;
+  if (!project) {
+    return (
+      <main class="access">
+        <h1>Aucun projet</h1>
+        <p>Votre compte n'a accès à aucun projet. Demandez une invitation à son responsable.</p>
+        <button class="link" onClick={signOut}>
+          Se déconnecter
+        </button>
+      </main>
+    );
+  }
+  if (page === "compte") return <Settings api={accounts} account={account} project={project} back={link(project.id)} onChange={load} />;
+  if (target) return <Detail key={target} api={api} id={target} back={link(project.id)} />;
+  return <Board key={project.id} api={api} account={account} project={project.id} onClose={signOut} />;
 }
 
 function Status({ status, label }: { readonly status: keyof typeof STATUSES; readonly label?: string }) {
@@ -135,7 +125,10 @@ function Board({ api, account, project, onClose }: BoardProps) {
               </option>
             ))}
           </select>
-          <button class="link" onClick={() => api.call("DELETE", "/session").then(onClose, () => undefined)}>
+          <a class="link" href={link("compte", project)}>
+            Réglages
+          </a>
+          <button class="link" onClick={onClose}>
             Se déconnecter
           </button>
         </div>

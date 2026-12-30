@@ -1,19 +1,16 @@
 import { DomainError, feedbackId, isTeam, type FailureCode, type FeedbackUseCases, type ProjectScope } from "@clickvox/core";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
-import { authenticate, hashAccessKey, type AccessDirectory, type AccessKey } from "./access";
+import { authenticate, type AccessDirectory } from "./access";
+import type { AccountUseCases } from "./accounts";
+import { accountRoutes, sessionOf } from "./http-accounts";
 import { serveMcp } from "./mcp";
 import { requests } from "./schemas";
 
-const HTTP_STATUS = { not_found: 404, forbidden: 403, invalid: 400, conflict: 409 } as const satisfies Record<FailureCode, number>;
-
-const COOKIE = "clickvox_session";
-const cookieOptions = { httpOnly: true, secure: true, sameSite: "Strict", path: "/api" } as const;
-const session = ({ name, projects }: AccessKey) => ({ name, projects });
+const HTTP_STATUS = { not_found: 404, forbidden: 403, invalid: 400, conflict: 409, too_many: 429, unavailable: 503 } as const satisfies Record<FailureCode, number>;
 
 export interface HttpOptions {
   /** Serves the dashboard's files. */
@@ -22,7 +19,12 @@ export interface HttpOptions {
   readonly mediaOrigin?: string;
 }
 
-export function httpApp(useCases: FeedbackUseCases, directory: AccessDirectory, { dashboard, mediaOrigin = "" }: HttpOptions = {}) {
+export function httpApp(
+  useCases: FeedbackUseCases,
+  accounts: AccountUseCases,
+  directory: AccessDirectory,
+  { dashboard, mediaOrigin = "" }: HttpOptions = {},
+) {
   const app = new Hono<{ Variables: { scope: ProjectScope } }>();
 
   // The widget calls from the client's site. Open to any origin because nothing relies on cookies:
@@ -49,28 +51,11 @@ export function httpApp(useCases: FeedbackUseCases, directory: AccessDirectory, 
 
   if (dashboard) app.get("/dashboard/*", dashboard);
 
-  // The dashboard's session: the key sits in a cookie that scripts cannot read. Developers only.
-  app.post("/api/session", async (c) => {
-    const { key } = requests.session.parse(await c.req.json());
-    const found = await directory.activeKey(hashAccessKey(key));
-    if (found?.kind !== "developer") return c.json({ error: "Unauthorized" }, 401);
-    setCookie(c, COOKIE, key, { ...cookieOptions, maxAge: 30 * 24 * 3600 });
-    return c.json(session(found));
-  });
-  app.get("/api/session", async (c) => {
-    const found = await directory.activeKey(hashAccessKey(getCookie(c, COOKIE) ?? ""));
-    return found?.kind === "developer" ? c.json(session(found)) : c.json({ error: "Unauthorized" }, 401);
-  });
-  app.delete("/api/session", (c) => {
-    deleteCookie(c, COOKIE, cookieOptions);
-    return c.body(null, 204);
-  });
+  app.route("/api", accountRoutes(accounts));
 
   app.use(async (c, next) => {
     const bearer = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
-    // The cookie only counts for the dashboard's own pages, never for a request coming from another site.
-    const ownPage = (c.req.header("sec-fetch-site") ?? "same-origin") === "same-origin";
-    const token = bearer ?? (ownPage ? getCookie(c, COOKIE) : undefined);
+    const token = bearer ?? sessionOf(c);
     const scope = token && (await authenticate(directory, token, c.req.header("x-clickvox-project")));
     if (!scope) return c.json({ error: "Unauthorized" }, 401);
     c.set("scope", scope);
@@ -118,6 +103,19 @@ export function httpApp(useCases: FeedbackUseCases, directory: AccessDirectory, 
   app.post("/api/feedbacks/:id/answer", async (c) => {
     const { text } = requests.message.parse(await c.req.json());
     return c.json(await useCases.answer(c.get("scope"), feedbackId(c.req.param("id")), text));
+  });
+
+  app.get("/api/team", async (c) => c.json(await accounts.team(c.get("scope"))));
+  app.delete("/api/team/members/:id", async (c) => {
+    await accounts.removeMember(c.get("scope"), c.req.param("id"));
+    return c.body(null, 204);
+  });
+  app.post("/api/team/invitations", async (c) =>
+    c.json({ link: await accounts.invite(c.get("scope"), requests.email.parse(await c.req.json()).email) }, 201),
+  );
+  app.delete("/api/team/invitations/:id", async (c) => {
+    await accounts.cancelInvitation(c.get("scope"), c.req.param("id"));
+    return c.body(null, 204);
   });
 
   app.onError((error, c) => {

@@ -35,7 +35,8 @@ your application                       Clickvox server                  your tea
 1. Your server signs a one hour pass for the people you invite. No pass, no button.
 2. The widget records **one** feedback at a time: screen, microphone, clicks, pages, console, network. While it records, your server adds its own logs and SQL.
 3. The person watches the video, gives it a title and sends it. Until then your team sees nothing, and cancelling deletes the ticket.
-4. The ticket goes from *to do* to *in progress* to *done*, with a detour by *question asked* when needed.
+4. Your team is told at once, on Telegram or by email. Each person chooses in the dashboard's settings.
+5. The ticket goes from *to do* to *in progress* to *done*, with a detour by *question asked* when needed.
 
 ## Working with an agent
 
@@ -61,9 +62,11 @@ What the person wants is usually in their **voice**, and the server does not tra
 
 - **One project at a time.** The project comes from the verified credential, never from what the caller says. Every query requires it, and Postgres row level security checks it again. The server refuses to start with a database role that would bypass it.
 - **Reporters** hold a one hour pass signed by your application (Ed25519). The Clickvox server only has the public key, and reporters only see their own feedback.
+- **Your team** signs in to the dashboard with an email and a password. Nobody can sign up: a project's owner invites people, one project at a time. Passwords are hashed with scrypt, guesses are limited, and sessions and links are only stored as hashes.
 - **Agents** hold a key for exactly one project. Keys are stored hashed and can be revoked.
 - **Files** go straight to a private bucket through five minute links, signed for one type and one size.
 - **Collected data.** Nothing is collected outside a recording. Known secrets (passwords, tokens, cookies, keys) are hidden in the browser and again on the server. SQL parameters and typed text are not collected. JSON request and response bodies are kept, so personal data can appear in them, and **the video shows whatever is on screen**: tell the people you invite.
+- **Alerts.** Telegram and your email provider receive the reporter's name and the title of the feedback, never the recording. Both are off until you give the server their settings.
 - **Prompt injection.** Feedback is written by users and read by an agent. The MCP server warns the agent, but keep the usual limits on what your agent may do alone.
 
 ## Known limits

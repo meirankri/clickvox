@@ -21,7 +21,7 @@ Never commit, send to the browser or print in your conversation: `CLICKVOX_PRIVA
 ## 1. Start the server
 
 ```bash
-git clone --branch v0.1.2 https://github.com/meirankri/clickvox.git
+git clone --branch v0.2.0 https://github.com/meirankri/clickvox.git
 cd clickvox && pnpm install && pnpm -r build
 cd packages/server
 
@@ -40,6 +40,14 @@ HOST=127.0.0.1 PORT=4400 pnpm start
 ```
 
 It keeps running: start it in the background, and keep its process id to stop it later. `HOST=127.0.0.1` keeps it on this machine; remove it on a host.
+
+Optional, so that the team is told about each new feedback. Without them, the dashboard works the same:
+
+| Variable | What it is |
+|---|---|
+| `PUBLIC_URL` | The server's address, for the links in messages. Needed by the other two |
+| `TELEGRAM_BOT_TOKEN` | A bot created with [@BotFather](https://t.me/BotFather) |
+| `SMTP_URL`, `MAIL_FROM` | Any email provider: `smtps://user:password@host`, and the sender's address. Also used for forgotten passwords |
 
 `S3_ENDPOINT` is for buckets outside AWS. `S3_REGION` is `auto` by default; on AWS, give the real region.
 
@@ -76,6 +84,8 @@ Put three values in `~/.clickvox/neon.env` (private file, values between single 
 - `APP_DB_PASSWORD`: a long random password;
 - `CLICKVOX_DATABASE_URL`: the address given by `neon connection-string --database-name clickvox --pooled`, with `clickvox_app` and that password in place of the owner's.
 
+Alerts are optional: add `CLICKVOX_PUBLIC_URL`, `CLICKVOX_TELEGRAM_BOT_TOKEN`, `CLICKVOX_SMTP_URL` and `CLICKVOX_MAIL_FROM` once the first deployment has printed the server's address, then deploy again. A variable missing from this file is removed from the server.
+
 ```bash
 (set -a; . ~/.clickvox/neon.env; cd packages/server && pnpm admin migrate)
 pnpm -r build && neon deploy --env ~/.clickvox/neon.env --no-env-pull   # prints the server's address
@@ -85,20 +95,22 @@ Neon buckets accept every origin by default: there is no CORS rule to add. The f
 
 **Check:** `curl https://your-server/health` answers `{"ok":true}`.
 
-## 2. Create the project and the keys
+## 2. Create the project, the first account and the agent's key
 
 Still in `packages/server`, with `ADMIN_DATABASE_URL`:
 
 ```bash
 umask 077 && mkdir -p ~/.clickvox
 pnpm admin project my-project "My project" > ~/.clickvox/my-project.txt       # id: 8 to 64 letters, digits, - or _
-pnpm admin key developer Ada my-project > ~/.clickvox/my-project-developer.txt # opens the dashboard
-pnpm admin key agent Claude my-project > ~/.clickvox/my-project-agent.txt      # opens the MCP server, for this project only
+PUBLIC_URL=https://your-server pnpm admin account ada@example.com Ada my-project > ~/.clickvox/ada.txt   # opens the dashboard
+pnpm admin key Claude my-project > ~/.clickvox/my-project-agent.txt           # opens the MCP server, for this project only
 ```
 
-The first file holds `CLICKVOX_PROJECT`, `CLICKVOX_PUBLIC_KEY` and `CLICKVOX_PRIVATE_KEY`; the two others, a key id and a `cvk_` key. The server does not keep the private key or the `cvk_` keys, so these files are the only copy. `pnpm admin revoke <key id>` cancels a `cvk_` key.
+The first file holds `CLICKVOX_PROJECT`, `CLICKVOX_PUBLIC_KEY` and `CLICKVOX_PRIVATE_KEY`; the second, a link to choose a password, once, within 24 hours; the last, a key id and a `cvk_` key. The server does not keep the private key or the `cvk_` keys, so these files are the only copy. `pnpm admin revoke <key id>` cancels a `cvk_` key.
 
-**Check:** the person opens `https://your-server/dashboard/` with the key in the developer file.
+The first account owns the project: it invites the others from the dashboard's settings. `pnpm admin password <email>` prints a new link for someone who forgot their password, when the server sends no email.
+
+**Check:** the person opens the link, chooses a password and signs in to `https://your-server/dashboard/`. In the settings, they can ask to be told about new feedback, and receive a test message.
 
 ## 3. Plug it into the application
 
@@ -263,4 +275,5 @@ Then, through MCP, read the feedback, download the recording at once (its link l
 | The video does not upload | The bucket's CORS rule does not allow `PUT` from the application's origin |
 | The video does not play in the dashboard | The bucket's CORS rule does not allow the Clickvox server's origin |
 | No server logs or SQL | The request does not go through `withFeedback`, or the pool is not wrapped |
-| The server refuses to start | `DATABASE_URL` uses the owner instead of `clickvox_app` |
+| The server refuses to start | `DATABASE_URL` uses the owner instead of `clickvox_app`, or an alert is set without `PUBLIC_URL` |
+| No Telegram message | The person has not written to the bot first, or the number is not theirs. The server's log gives Telegram's answer |

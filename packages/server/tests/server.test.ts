@@ -1,87 +1,9 @@
-import { readFile } from "node:fs/promises";
-import { PGlite } from "@electric-sql/pglite";
-import { feedbackUseCases } from "@clickvox/core";
-import { generateProjectKeys, signReporter } from "@clickvox/token";
-import { beforeAll, describe, expect, it } from "vitest";
+import { signReporter } from "@clickvox/token";
+import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { hashAccessKey, newAccessKey } from "../src/access";
-import { httpApp } from "../src/http";
-import { assertRowSecurityApplies, postgresDirectory, postgresFeedbacks, postgresTraces, type Database } from "../src/postgres";
-import { s3Client, s3Media } from "../src/s3";
+import { assertRowSecurityApplies, type Database } from "../src/postgres";
+import { A, agentA, agentB, alice, app, B, bob, call, database, greedyAgent, keysB, open, pglite, revoked, withId } from "./setup";
 
-const A = "project-a";
-const B = "project-b";
-const keysA = generateProjectKeys();
-const keysB = generateProjectKeys();
-const agentA = newAccessKey();
-const agentB = newAccessKey();
-const developer = newAccessKey();
-const revoked = newAccessKey();
-const greedyAgent = newAccessKey();
-const alice = signReporter({ project: A, id: "alice", name: "Alice" }, keysA.privateKey);
-const bob = signReporter({ project: A, id: "bob", name: "Bob" }, keysA.privateKey);
-
-const pglite = new PGlite();
-const database: Database = {
-  transaction: (work) =>
-    pglite.transaction(async (tx) => {
-      await tx.exec("set local role app");
-      return work(async (sql, params) => (await tx.query<Record<string, unknown>>(sql, params)).rows);
-    }),
-};
-let app: ReturnType<typeof httpApp>;
-
-beforeAll(async () => {
-  await pglite.exec(await readFile(new URL("../migrations/001_init.sql", import.meta.url), "utf8"));
-  await pglite.exec("create role app; grant select, insert, update, delete on all tables in schema public to app;");
-  for (const [id, keys] of [[A, keysA], [B, keysB]] as const) {
-    await pglite.query("insert into projects (id, name, public_key) values ($1, $1, $2)", [id, keys.publicKey]);
-  }
-  for (const [id, key, kind, projects] of [
-    ["agent-a", agentA, "agent", [A]],
-    ["agent-b", agentB, "agent", [B]],
-    ["developer", developer, "developer", [A, B]],
-    ["revoked", revoked, "agent", [A]],
-    ["greedy", greedyAgent, "agent", [A, B]],
-  ] as const) {
-    await pglite.query("insert into access_keys (id, hash, kind, name) values ($1, $2, $3, $1)", [id, hashAccessKey(key), kind]);
-    for (const project of projects) await pglite.query("insert into access_key_projects values ($1, $2)", [id, project]);
-  }
-  await pglite.query("update access_keys set revoked_at = now() where id = 'revoked'");
-  let count = 0;
-  const s3 = s3Client({
-    region: "auto",
-    endpoint: "https://bucket.test",
-    forcePathStyle: true,
-    credentials: { accessKeyId: "id", secretAccessKey: "secret" },
-  });
-  app = httpApp(
-    feedbackUseCases({
-      feedbacks: postgresFeedbacks(database),
-      traces: postgresTraces(database),
-      media: s3Media(s3, "feedback"),
-      clock: { now: () => new Date() },
-      ids: { next: () => `identifier-${++count}` },
-    }),
-    postgresDirectory(database),
-  );
-});
-
-function call(token: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-  return app.request(path, {
-    method,
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...headers },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-}
-const withId = z.object({ id: z.string() });
-async function open(token: string): Promise<string> {
-  const response = await call(token, "POST", "/api/feedbacks", { pageUrl: "/trips" });
-  expect(response.status).toBe(201);
-  const { id } = withId.parse(await response.json());
-  expect((await call(token, "POST", `/api/feedbacks/${id}/submit`, { title: "On the left" })).status).toBe(200);
-  return id;
-}
 const rpcResult = z.object({ result: z.object({ isError: z.boolean().optional(), content: z.array(z.object({ text: z.string() })) }) });
 async function tool(token: string, name: string, args: unknown) {
   const response = await call(token, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, {
@@ -108,35 +30,8 @@ describe("who gets in", () => {
     expect((await call(agentB, "GET", "/api/feedbacks", undefined, { "x-clickvox-project": A })).status).toBe(401);
   });
 
-  it("makes a developer with several projects say which one", async () => {
-    expect((await call(developer, "GET", "/api/feedbacks")).status).toBe(401);
-    expect((await call(developer, "GET", "/api/feedbacks", undefined, { "x-clickvox-project": A })).status).toBe(200);
-  });
-
   it("keeps reporters out of the MCP server", async () => {
     expect((await call(alice, "POST", "/mcp", {})).status).toBe(403);
-  });
-});
-
-describe("dashboard session", () => {
-  const login = (key: string) =>
-    app.request("/api/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) });
-
-  it("opens for a developer key only, in a cookie scripts cannot read", async () => {
-    expect((await login(agentA)).status).toBe(401);
-    expect((await login("wrong")).status).toBe(401);
-    const response = await login(developer);
-    expect(await response.json()).toMatchObject({ projects: [{ id: A }, { id: B }] });
-    const cookie = response.headers.get("set-cookie") ?? "";
-    expect(cookie).toMatch(/HttpOnly/);
-    expect(cookie).toMatch(/SameSite=Strict/);
-    expect(cookie).toMatch(/Secure/);
-    const list = (site: string) =>
-      app.request("/api/feedbacks", {
-        headers: { cookie: cookie.split(";")[0] ?? "", "x-clickvox-project": A, "sec-fetch-site": site },
-      });
-    expect((await list("same-origin")).status).toBe(200);
-    expect((await list("cross-site")).status).toBe(401);
   });
 });
 

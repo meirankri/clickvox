@@ -49,6 +49,16 @@ describe("isolation", () => {
 });
 
 describe("draft", () => {
+  it("tells the team once, when it is submitted", async () => {
+    const told: string[] = [];
+    useCases = feedbackUseCases(carelessPorts(async (_scope, { title }) => void told.push(title)));
+    const draft = await useCases.open(alice, page);
+    expect(told).toEqual([]);
+    await useCases.submit(alice, draft.id, "Broken");
+    await expect(useCases.submit(alice, draft.id, "Broken")).rejects.toMatchObject({ code: "conflict" });
+    expect(told).toEqual(["Broken"]);
+  });
+
   it("stays between the reporter and their browser until submitted", async () => {
     const draft = await useCases.open(alice, page);
     await useCases.appendTrace(alice, draft.id, [{ t: 1, type: "navigation", url: "/" }]);

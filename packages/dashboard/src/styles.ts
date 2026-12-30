@@ -1,7 +1,10 @@
 export const dashboardStyles = `
 body{font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}::selection{background:#cfe0fb}
 .page{padding:24px 28px;max-width:1440px;margin:auto}select{border:1px solid var(--line);border-radius:8px;background:#fff;padding:9px 12px;font-weight:600}
-.login{max-width:380px;margin:18vh auto 0;padding:0 16px}.login h1{margin-bottom:18px}.login button{margin-top:12px}
+.access{max-width:380px;margin:18vh auto 0;padding:0 16px}.access h1{margin-bottom:18px}.access p{margin-bottom:14px}.access form .button{width:100%}.access>.link{margin-top:10px}
+.field{margin-bottom:14px}.field small,.check+small{display:block;margin-top:5px;font-size:13.5px}.check{display:flex;align-items:center;gap:9px;margin:12px 0}.check input{width:17px;height:17px;margin:0}.check+small{margin:-6px 0 12px 26px}.check+.field{margin-left:26px}
+.settings{max-width:620px}.settings h1{margin-top:10px}.settings .section{border-top:1px solid var(--line);padding-top:22px}.settings .section>h2{margin-bottom:4px}.settings form,.settings form+.field{margin-top:14px}.success{color:var(--done);font-weight:600;margin-bottom:12px}
+.people{list-style:none;padding:0;margin-top:12px}.people li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .status{display:inline-flex;align-items:center;gap:7px;font-weight:600;white-space:nowrap}.status svg{width:16px;height:16px}
 .status.todo{color:var(--todo)}.status.in_progress{color:var(--prog)}.status.question{color:var(--ask)}.status.done{color:var(--done)}
 .board{display:grid;grid-template-columns:repeat(4,minmax(220px,1fr));gap:18px;overflow-x:auto;align-items:start;margin-top:20px;padding:3px}

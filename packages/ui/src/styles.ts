@@ -13,7 +13,7 @@ button{cursor:pointer;background:none;border:0;text-align:inherit}
 .icon-button{padding:7px;border-radius:7px;display:flex}.icon-button:hover{background:var(--bg)}
 :focus-visible{outline:2px solid var(--prog);outline-offset:2px}
 svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-textarea,input[type=text],input[type=password]{width:100%;border:1px solid #b9bfc7;border-radius:8px;padding:10px 12px;background:#fff;caret-color:var(--prog)}
+textarea,input[type=text],input[type=email],input[type=password]{width:100%;border:1px solid #b9bfc7;border-radius:8px;padding:10px 12px;background:#fff;caret-color:var(--prog)}
 ::placeholder{color:#6b727c;opacity:1}label{font-weight:600;display:block;margin-bottom:6px}
 .soft{color:var(--soft)}h1{font-size:22px;letter-spacing:-.015em;line-height:1.25;text-wrap:balance}h2{font-size:17px;line-height:1.3}h3{font-size:15px}
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px}.actions{display:flex;gap:8px;flex-wrap:wrap}

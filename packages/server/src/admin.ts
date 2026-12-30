@@ -3,12 +3,14 @@ import { readdir, readFile } from "node:fs/promises";
 import { projectId } from "@clickvox/core";
 import { generateProjectKeys } from "@clickvox/token";
 import pg from "pg";
-import { hashAccessKey, newAccessKey } from "./access";
+import { hashSecret, newSecret } from "./access";
 
 const USAGE = `Usage (with ADMIN_DATABASE_URL):
   admin migrate                              tables, and the "clickvox_app" role (password in APP_DB_PASSWORD)
   admin project <id> <name>                  prints the keys to install in the application
-  admin key <agent|developer> <name> <project...>
+  admin account <email> <name> <project...>  someone who opens the dashboard and invites others; prints a link
+  admin password <email>                     prints a link to choose a new password
+  admin key <name> <project>                 an agent's key
   admin revoke <key id>`;
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
@@ -33,7 +35,10 @@ async function migrate(client: pg.Client): Promise<void> {
     grant usage on schema public to clickvox_app;
     grant select on projects, access_keys, access_key_projects to clickvox_app;
     grant select, insert, update, delete on feedbacks to clickvox_app;
-    grant select, insert on trace_events to clickvox_app;`);
+    grant select, insert on trace_events to clickvox_app;
+    grant select, insert, update on accounts to clickvox_app;
+    grant select, insert, delete on account_projects, sessions, password_links, password_attempts to clickvox_app;
+    grant select, insert, update, delete on invitations to clickvox_app;`);
 }
 
 async function createProject(client: pg.Client, id: string, name: string): Promise<void> {
@@ -43,15 +48,30 @@ async function createProject(client: pg.Client, id: string, name: string): Promi
   console.log("The private key is not stored: keep it in the application's server secrets.");
 }
 
-async function createKey(client: pg.Client, kind: string, name: string, projects: readonly string[]): Promise<void> {
-  if (kind !== "agent" && kind !== "developer") throw new Error(USAGE);
-  if (projects.length === 0 || (kind === "agent" && projects.length > 1)) {
-    throw new Error("An agent key opens exactly one project; a developer key, one or more.");
-  }
+async function createAccount(client: pg.Client, email: string, name: string, projects: readonly string[]): Promise<void> {
   const id = randomUUID();
-  const key = newAccessKey();
-  await client.query("insert into access_keys (id, hash, kind, name) values ($1, $2, $3, $4)", [id, hashAccessKey(key), kind, name]);
-  for (const project of projects) await client.query("insert into access_key_projects values ($1, $2)", [id, project]);
+  await client.query("insert into accounts (id, email, name) values ($1, lower($2), $3)", [id, email, name]);
+  for (const project of projects) await client.query("insert into account_projects values ($1, $2, 'owner')", [id, project]);
+  await printPasswordLink(client, email);
+}
+
+async function printPasswordLink(client: pg.Client, email: string): Promise<void> {
+  const link = newSecret("cvl");
+  const result = await client.query(
+    `insert into password_links (hash, account_id, expires_at)
+     select $1, id, now() + interval '24 hours' from accounts where email = lower($2)`,
+    [hashSecret(link), email],
+  );
+  if (!result.rowCount) throw new Error("No account with this email");
+  const server = process.env["PUBLIC_URL"]?.replace(/\/+$/, "") ?? "https://your-server";
+  console.log(`To choose a password, once, within 24 hours:\n${server}/dashboard/#/acces/${link}`);
+}
+
+async function createKey(client: pg.Client, name: string, project: string): Promise<void> {
+  const id = randomUUID();
+  const key = newSecret("cvk");
+  await client.query("insert into access_keys (id, hash, kind, name) values ($1, $2, 'agent', $3)", [id, hashSecret(key), name]);
+  await client.query("insert into access_key_projects values ($1, $2)", [id, project]);
   console.log(`key id: ${id}\nkey (shown once): ${key}`);
 }
 
@@ -68,7 +88,9 @@ try {
   await client.query("begin");
   if (command === "migrate") await migrate(client);
   else if (command === "project" && first && second) await createProject(client, first, second);
-  else if (command === "key" && first && second) await createKey(client, first, second, rest);
+  else if (command === "account" && first && second && rest.length > 0) await createAccount(client, first, second, rest);
+  else if (command === "password" && first) await printPasswordLink(client, first);
+  else if (command === "key" && first && second && rest.length === 0) await createKey(client, first, second);
   else if (command === "revoke" && first) await revoke(client, first);
   else throw new Error(USAGE);
   await client.query("commit");

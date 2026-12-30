@@ -119,8 +119,11 @@ export function feedbackUseCases(ports: Ports) {
       await ports.feedbacks.remove(scope, id);
     },
 
-    submit: (scope: ProjectScope, id: FeedbackId, title: string) =>
-      change(scope, id, (feedback, now) => submitDraft(feedback, scope.actor, title, now)),
+    async submit(scope: ProjectScope, id: FeedbackId, title: string): Promise<Feedback> {
+      const feedback = await change(scope, id, (draft, now) => submitDraft(draft, scope.actor, title, now));
+      await ports.notifier.submitted(scope, feedback);
+      return feedback;
+    },
     classify: (scope: ProjectScope, id: FeedbackId, kind: FeedbackKind) =>
       change(scope, id, (feedback, now) => classify(feedback, scope.actor, kind, now)),
     start: (scope: ProjectScope, id: FeedbackId) =>

@@ -25,6 +25,11 @@ export interface MediaStorage {
   downloadUrl(scope: ProjectScope, id: FeedbackId, media: Media): Promise<string>;
 }
 
+/** Tells the team. Never fails: a feedback counts more than the message about it. */
+export interface Notifier {
+  submitted(scope: ProjectScope, feedback: Feedback): Promise<void>;
+}
+
 export interface Clock {
   now(): Date;
 }
@@ -37,6 +42,7 @@ export interface Ports {
   readonly feedbacks: FeedbackRepository;
   readonly traces: TraceRepository;
   readonly media: MediaStorage;
+  readonly notifier: Notifier;
   readonly clock: Clock;
   readonly ids: IdGenerator;
 }

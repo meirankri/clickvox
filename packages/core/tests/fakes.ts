@@ -1,10 +1,10 @@
-import { DomainError, projectId, type Actor, type Feedback, type Ports, type ProjectScope, type TraceEvent } from "../src";
+import { DomainError, projectId, type Actor, type Feedback, type Notifier, type Ports, type ProjectScope, type TraceEvent } from "../src";
 
 /**
  * Deliberately careless store: it ignores the scope entirely. If isolation holds here, it does not
  * depend on the adapter being right.
  */
-export function carelessPorts(): Ports {
+export function carelessPorts(submitted: Notifier["submitted"] = async () => undefined): Ports {
   const feedbacks = new Map<string, Feedback>();
   const traces = new Map<string, TraceEvent[]>();
   let count = 0;
@@ -27,6 +27,7 @@ export function carelessPorts(): Ports {
       uploadUrl: async (scope, id, media) => `put:${scope.projectId}/${id}/${media.id}`,
       downloadUrl: async (scope, id, media) => `get:${scope.projectId}/${id}/${media.id}`,
     },
+    notifier: { submitted },
     clock: { now: () => new Date("2026-12-29T12:00:00Z") },
     ids: { next: () => `identifier-${++count}` },
   };
